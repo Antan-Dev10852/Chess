@@ -31,11 +31,11 @@ final class TexturedButton extends Button {
 
     @Override
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        ResourceLocation texture = isHoveredOrFocused() ? hovered : normal;
+        ResourceLocation texture = active && isHoveredOrFocused() ? hovered : normal;
         graphics.blit(texture, getX(), getY(), 0, 0, width, height, width, height);
         if (icon == null) {
             graphics.drawCenteredString(Minecraft.getInstance().font, getMessage(),
-                    getX() + width / 2, getY() + (height - 8) / 2, 0xFFFFFF);
+                    getX() + width / 2, getY() + (height - 8) / 2, active ? 0xFFFFFF : 0x707070);
         } else {
             graphics.blit(icon, getX() + 4, getY() + 4, 0, 0, 24, 24, 24, 24);
         }

@@ -1,5 +1,6 @@
 package antan.cobblemonchess.client.screen;
 
+import java.util.UUID;
 import antan.cobblemonchess.CobblemonChess;
 import antan.cobblemonchess.item.ChessSetType;
 import antan.cobblemonchess.network.ChallengePayload;
@@ -24,17 +25,32 @@ public final class ChallengeScreen extends Screen {
     private static final int PITCH = TileButton.SIZE + 2;
     private static final int COLUMNS = 5;
 
+    private static final int PER_PAGE = COLUMNS * 2;
     private final ChallengePayload challenge;
+    private int page;
     private String selectedStyle;
     private String selectedSet;
     private int presetIndex;
     private boolean shiny;
 
     public ChallengeScreen(ChallengePayload challenge) {
-        super(Component.translatable("screen.cobblemonchess.challenge.title", challenge.challenger()));
+        super(Component.translatable("screen.cobblemonchess.challenge." + (challenge.setup() ? "setup_title" : "title"),
+                challenge.opponentName()));
         this.challenge = challenge;
-        this.selectedStyle = challenge.styles().isEmpty() ? "" : challenge.styles().getFirst().id();
-        this.selectedSet = challenge.ownedSets().isEmpty() ? "" : challenge.ownedSets().getFirst();
+        this.selectedStyle = challenge.style();
+        this.selectedSet = challenge.ownedSets().contains(challenge.heldSet()) ? challenge.heldSet()
+                : challenge.ownedSets().isEmpty() ? "" : challenge.ownedSets().getFirst();
+        this.presetIndex = Math.max(0, ClockPresetIds.ALL.indexOf(challenge.preset()));
+        this.shiny = challenge.shiny();
+        for (int index = 0; index < challenge.styles().size(); index++) {
+            if (challenge.styles().get(index).id().equals(selectedStyle)) {
+                page = index / PER_PAGE;
+            }
+        }
+    }
+
+    public UUID opponent() {
+        return challenge.opponent();
     }
 
     private int left() {
@@ -49,14 +65,23 @@ public final class ChallengeScreen extends Screen {
     protected void init() {
         List<StyleInfo> styles = challenge.styles();
         int gridLeft = left() + (WIDTH - COLUMNS * PITCH + 2) / 2;
-        for (int index = 0; index < styles.size(); index++) {
+        for (int index = page * PER_PAGE; index < Math.min(styles.size(), (page + 1) * PER_PAGE); index++) {
             StyleInfo style = styles.get(index);
             Component name = styleName(style.id());
-            TileButton button = new TileButton(gridLeft + index % COLUMNS * PITCH, top() + 38 + index / COLUMNS * PITCH,
+            TileButton button = new TileButton(gridLeft + index % COLUMNS * PITCH, top() + 38 + index % PER_PAGE / COLUMNS * PITCH,
                     name, pressed -> selectedStyle = style.id(),
                     (graphics, x, y) -> paintBoard(graphics, x, y, style), () -> style.id().equals(selectedStyle));
             button.setTooltip(Tooltip.create(name));
+            button.active = challenge.setup();
             addRenderableWidget(button);
+        }
+        if (styles.size() > PER_PAGE) {
+            addRenderableWidget(new TileButton(left() + WIDTH - TileButton.SIZE - 6, top() + 50,
+                    Component.translatable("screen.cobblemonchess.challenge.next_page"), pressed -> {
+                        page = (page + 1) % ((styles.size() + PER_PAGE - 1) / PER_PAGE);
+                        rebuildWidgets();
+                    }, (graphics, x, y) -> graphics.drawCenteredString(font, ">", x + 12, y + 8, 0xFFFFFF),
+                    () -> false));
         }
         List<String> sets = challenge.ownedSets();
         int setsLeft = left() + (WIDTH - (sets.size() * PITCH - 2)) / 2;
@@ -75,21 +100,21 @@ public final class ChallengeScreen extends Screen {
                 button -> {
                     presetIndex = (presetIndex + 1) % ClockPresetIds.ALL.size();
                     rebuildWidgets();
-                }));
+                })).active = challenge.setup();
         addRenderableWidget(TexturedButton.wide(left() + 130, top() + 154,
                 Component.translatable("screen.cobblemonchess.challenge.shiny." + (shiny ? "on" : "off")),
                 button -> {
                     shiny = !shiny;
                     rebuildWidgets();
-                }));
+                })).active = challenge.setup();
         addRenderableWidget(TexturedButton.wide(left() + 6, top() + 182,
-                Component.translatable("screen.cobblemonchess.challenge.accept"), button -> respond(true)));
+                Component.translatable("screen.cobblemonchess.challenge." + (challenge.setup() ? "send" : "accept")), button -> respond(true)));
         addRenderableWidget(TexturedButton.wide(left() + 130, top() + 182,
-                Component.translatable("screen.cobblemonchess.challenge.decline"), button -> respond(false)));
+                Component.translatable("screen.cobblemonchess.challenge." + (challenge.setup() ? "cancel" : "decline")), button -> respond(false)));
     }
 
     private void respond(boolean accept) {
-        NetworkManager.sendToServer(new ChallengeResponsePayload(accept, selectedStyle, selectedSet,
+        NetworkManager.sendToServer(new ChallengeResponsePayload(accept, challenge.setup(), challenge.opponent(), selectedStyle, selectedSet,
                 ClockPresetIds.ALL.get(presetIndex), shiny));
         onClose();
     }
@@ -127,7 +152,7 @@ public final class ChallengeScreen extends Screen {
         super.render(graphics, mouseX, mouseY, partialTick);
         int center = width / 2;
         graphics.drawCenteredString(font, title, center, top() + 10, 0xFFFFFF);
-        graphics.drawString(font, Component.translatable("screen.cobblemonchess.challenge.board"),
+        graphics.drawString(font, Component.translatable("screen.cobblemonchess.challenge." + (challenge.setup() ? "board" : "board_fixed")),
                 left() + 10, top() + 26, 0xE9C98A);
         graphics.drawCenteredString(font, styleName(selectedStyle), center, top() + 92, 0xC8C8C8);
         graphics.drawString(font, Component.translatable("screen.cobblemonchess.challenge.set"),

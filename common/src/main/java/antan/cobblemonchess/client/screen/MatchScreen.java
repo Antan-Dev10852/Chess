@@ -24,8 +24,8 @@ public final class MatchScreen extends PanelScreen {
         boolean offered = ClientMatch.state().drawOffered();
         addRenderableWidget(TexturedButton.wide(x, y, label(offered ? "accept_draw" : "offer_draw"),
                 button -> send(MatchAction.OFFER_DRAW)));
-        addRenderableWidget(TexturedButton.wide(x, y + 24, label("refuse_draw"),
-                button -> send(MatchAction.REFUSE_DRAW))).active = offered;
+        addRenderableWidget(TexturedButton.wide(x, y + 24, label("refuse_offer"),
+                button -> send(MatchAction.REFUSE))).active = offered || ClientMatch.state().undoOffered();
         addRenderableWidget(TexturedButton.wide(x, y + 48, label("claim_draw"),
                 button -> send(MatchAction.CLAIM_DRAW)));
         addRenderableWidget(TexturedButton.wide(x, y + 96, label(ClientMatch.state().undoOffered() ? "accept_undo" : "undo"),

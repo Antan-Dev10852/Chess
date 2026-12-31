@@ -1,5 +1,6 @@
 package antan.cobblemonchess.match;
 
+import antan.cobblemonchess.network.ClockPresetIds;
 import antan.cobblemonchess.chess.ChessClock;
 import antan.cobblemonchess.chess.ChessGame;
 import antan.cobblemonchess.chess.PieceColor;
@@ -22,6 +23,7 @@ public final class Match {
     private final Map<PieceColor, String> pieceSets = new EnumMap<>(PieceColor.class);
     private String boardStyle = "classic";
     private boolean shiny;
+    private String preset = ClockPresetIds.STANDARD;
     private long lastUpdateMillis;
 
     Match(UUID white, UUID black, ChessGame game, ChessClock clock, long nowMillis) {
@@ -89,6 +91,14 @@ public final class Match {
 
     void setShiny(boolean shiny) {
         this.shiny = shiny;
+    }
+
+    public String preset() {
+        return preset;
+    }
+
+    void setPreset(String preset) {
+        this.preset = preset;
     }
 
     public ChessGame game() {

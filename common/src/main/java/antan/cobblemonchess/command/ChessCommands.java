@@ -69,7 +69,7 @@ public final class ChessCommands {
                 .then(action("leave", MatchManager::leave))
                 .then(action("resign", MatchManager::resign))
                 .then(action("draw", MatchManager::offerDraw))
-                .then(action("refuse", MatchManager::declineDraw))
+                .then(action("refuse", MatchManager::refuse))
                 .then(action("claim", MatchManager::claimDraw))
                 .then(action("undo", MatchManager::undo))
                 .then(Commands.literal("games").executes(context -> games(context.getSource())))

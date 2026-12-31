@@ -1,5 +1,6 @@
 package antan.cobblemonchess.client;
 
+import antan.cobblemonchess.client.screen.ConfigScreen;
 import antan.cobblemonchess.client.screen.ChallengeScreen;
 import antan.cobblemonchess.client.screen.CoinFlipScreen;
 import antan.cobblemonchess.client.screen.MatchScreen;
@@ -29,7 +30,7 @@ public final class CobblemonChessClient {
         Minecraft client = Minecraft.getInstance();
         if (payload.open()) {
             client.setScreen(new ChallengeScreen(payload));
-        } else if (client.screen instanceof ChallengeScreen) {
+        } else if (client.screen instanceof ChallengeScreen screen && screen.opponent().equals(payload.opponent())) {
             client.setScreen(null);
         }
     }
@@ -50,8 +51,8 @@ public final class CobblemonChessClient {
         ClientPlayerEvent.CLIENT_PLAYER_QUIT.register(player -> ClientMatch.reset());
         ClientTickEvent.CLIENT_POST.register(client -> {
             while (MENU_KEY.consumeClick()) {
-                if (client.screen == null && ClientMatch.state().active()) {
-                    client.setScreen(new MatchScreen());
+                if (client.screen == null) {
+                    client.setScreen(ClientMatch.state().active() ? new MatchScreen() : new ConfigScreen());
                 }
             }
         });

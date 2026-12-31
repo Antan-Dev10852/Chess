@@ -40,7 +40,20 @@ public final class JsonConfigFile {
         return value;
     }
 
-    private static void save(Path path, ConfigSection value) {
+    public static <T> boolean isReadable(Path path, Class<T> type) {
+        if (!Files.exists(path)) {
+            return true;
+        }
+        try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            GSON.fromJson(reader, type);
+            return true;
+        } catch (IOException | JsonParseException exception) {
+            CobblemonChess.LOGGER.warn("Not overwriting unreadable {}", path, exception);
+            return false;
+        }
+    }
+
+    static void save(Path path, ConfigSection value) {
         Path temporary = path.resolveSibling(path.getFileName() + ".tmp");
         try {
             Files.createDirectories(path.getParent());

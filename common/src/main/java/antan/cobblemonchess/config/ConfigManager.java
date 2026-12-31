@@ -40,6 +40,13 @@ public final class ConfigManager {
         client = JsonConfigFile.load(directory().resolve(CLIENT_FILE), ClientConfig.class, ClientConfig::new);
     }
 
+    public static void saveClient() {
+        Path file = directory().resolve(CLIENT_FILE);
+        if (JsonConfigFile.isReadable(file, ClientConfig.class)) {
+            JsonConfigFile.save(file, client);
+        }
+    }
+
     public static ServerConfig server() {
         return server;
     }

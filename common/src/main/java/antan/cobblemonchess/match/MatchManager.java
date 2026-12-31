@@ -43,11 +43,6 @@ public final class MatchManager {
     }
 
     public static boolean start(ServerPlayer white, ServerPlayer black, String boardStyle,
-                                String whiteSet, String blackSet) {
-        return start(white, black, boardStyle, whiteSet, blackSet, ClockPresetIds.STANDARD, false);
-    }
-
-    public static boolean start(ServerPlayer white, ServerPlayer black, String boardStyle,
                                 String whiteSet, String blackSet, String preset, boolean shiny) {
         if (BY_PLAYER.containsKey(white.getUUID()) || BY_PLAYER.containsKey(black.getUUID())) {
             return false;
@@ -66,6 +61,7 @@ public final class MatchManager {
         match.setPieceSet(PieceColor.BLACK, blackSet);
         match.setBoardStyle(boardStyle);
         match.setShiny(shiny);
+        match.setPreset(ClockPresetIds.sanitize(preset));
         ChessData data = ChessData.get(white.server);
         leave(white);
         leave(black);
@@ -126,8 +122,11 @@ public final class MatchManager {
         });
     }
 
-    public static boolean declineDraw(ServerPlayer player) {
-        return act(player, (match, color) -> match.game().declineDraw(color));
+    public static boolean refuse(ServerPlayer player) {
+        return act(player, (match, color) -> {
+            match.game().declineDraw(color);
+            match.game().declineUndo(color);
+        });
     }
 
     public static void cancel(MinecraftServer server, Match match) {
@@ -146,7 +145,12 @@ public final class MatchManager {
 
     public static boolean undo(ServerPlayer player) {
         Match match = BY_PLAYER.get(player.getUUID());
-        if (match == null || match.game().isOver()) {
+        if (match == null) {
+            return false;
+        }
+        match.updateClock(Util.getMillis());
+        if (match.game().isOver()) {
+            finishIfOver(player.server, match);
             return false;
         }
         PieceColor color = match.colorOf(player.getUUID()).orElse(null);
@@ -170,10 +174,6 @@ public final class MatchManager {
         }
         sync(player.server, match);
         return true;
-    }
-
-    public static boolean declineUndo(ServerPlayer player) {
-        return act(player, (match, color) -> match.game().declineUndo(color));
     }
 
     public static boolean claimDraw(ServerPlayer player) {
@@ -280,6 +280,7 @@ public final class MatchManager {
             return;
         }
         if (DISCONNECTED.containsKey(match.player(color.opposite()))) {
+            forfeit(server, match, color.opposite());
             release(server, match);
             return;
         }

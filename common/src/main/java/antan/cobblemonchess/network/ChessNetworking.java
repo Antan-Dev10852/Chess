@@ -31,8 +31,7 @@ public final class ChessNetworking {
         NetworkManager.registerReceiver(NetworkManager.Side.C2S, ChallengeResponsePayload.TYPE,
                 ChallengeResponsePayload.CODEC, (payload, context) -> context.queue(() -> {
                     if (context.getPlayer() instanceof ServerPlayer player) {
-                        ChallengeManager.respond(player, payload.accept(), payload.style(), payload.set(),
-                                payload.preset(), payload.shiny());
+                        ChallengeManager.respond(player, payload);
                     }
                 }));
         if (Platform.getEnvironment() == Env.SERVER) {
@@ -64,7 +63,7 @@ public final class ChessNetworking {
         switch (action) {
             case RESIGN -> MatchManager.resign(player);
             case OFFER_DRAW -> MatchManager.offerDraw(player);
-            case REFUSE_DRAW -> MatchManager.declineDraw(player);
+            case REFUSE -> MatchManager.refuse(player);
             case CLAIM_DRAW -> MatchManager.claimDraw(player);
             case UNDO -> MatchManager.undo(player);
             case LEAVE -> MatchManager.leave(player);

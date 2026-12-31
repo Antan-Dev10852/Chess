@@ -1,5 +1,6 @@
 package antan.cobblemonchess.match;
 
+import antan.cobblemonchess.network.ChallengeResponsePayload;
 import antan.cobblemonchess.config.BoardStyle;
 import antan.cobblemonchess.config.ConfigManager;
 import antan.cobblemonchess.config.DefaultBoardStyles;
@@ -39,59 +40,80 @@ public final class ChallengeManager {
     }
 
     public static void interact(ServerPlayer player, ServerPlayer target) {
-        Challenge incoming = OUTGOING.get(target.getUUID());
-        if (incoming != null && incoming.target().equals(player.getUUID())) {
-            accept(player, target, DefaultBoardStyles.DEFAULT, "");
-        } else {
-            challenge(player, target);
+        if (isChallenging(target, player)) {
+            accept(player, target);
+            return;
+        }
+        if (!validate(player, target)) {
+            return;
+        }
+        ChessNetworking.send(player, new ChallengePayload(true, true, target.getUUID(),
+                target.getGameProfile().getName(), styles(), ownedIds(player), heldId(player),
+                DefaultBoardStyles.DEFAULT, ClockPresetIds.STANDARD, false));
+        if (!NetworkManager.canPlayerReceive(player, ChallengePayload.TYPE)) {
+            challenge(player, target, DefaultBoardStyles.DEFAULT, "", ClockPresetIds.STANDARD, false);
         }
     }
 
-    public static void challenge(ServerPlayer challenger, ServerPlayer target) {
+    private static void challenge(ServerPlayer challenger, ServerPlayer target, String style, String set,
+                                  String preset, boolean shiny) {
         if (!validate(challenger, target)) {
             return;
         }
-        Challenge existing = OUTGOING.get(challenger.getUUID());
-        if (existing != null && existing.target().equals(target.getUUID())) {
+        if (isChallenging(challenger, target)) {
             challenger.sendSystemMessage(Component.translatable("challenge.cobblemonchess.pending", target.getDisplayName()));
             return;
         }
+        Challenge previous = OUTGOING.get(challenger.getUUID());
+        if (previous != null) {
+            close(challenger.server, previous.target(), challenger.getUUID());
+        }
         long expiry = challenger.server.getTickCount() + ConfigManager.server().challenge.timeoutSeconds * 20L;
-        OUTGOING.put(challenger.getUUID(), new Challenge(target.getUUID(), expiry, resolveSet(challenger, "")));
+        String styleId = ConfigManager.boardStyles().styles.containsKey(style) ? style : DefaultBoardStyles.DEFAULT;
+        String presetId = ClockPresetIds.sanitize(preset);
+        OUTGOING.put(challenger.getUUID(), new Challenge(target.getUUID(), expiry, resolveSet(challenger, set),
+                styleId, presetId, shiny));
         String name = challenger.getGameProfile().getName();
         challenger.sendSystemMessage(Component.translatable("challenge.cobblemonchess.sent", target.getDisplayName()));
         target.sendSystemMessage(Component.translatable("challenge.cobblemonchess.received", challenger.getDisplayName())
                 .append(" ")
+                .append(Component.translatable("challenge.cobblemonchess.terms",
+                        Component.translatable("board.cobblemonchess." + styleId),
+                        Component.translatable("preset.cobblemonchess." + presetId),
+                        Component.translatable("challenge.cobblemonchess.shiny." + (shiny ? "on" : "off"))))
+                .append(" ")
                 .append(button("challenge.cobblemonchess.accept", "accept " + name, ChatFormatting.GREEN))
                 .append(" ")
                 .append(button("challenge.cobblemonchess.decline", "decline " + name, ChatFormatting.RED)));
-        ChessNetworking.send(target, new ChallengePayload(true, name, styles(), ownedIds(target)));
+        ChessNetworking.send(target, new ChallengePayload(true, false, challenger.getUUID(), name, styles(),
+                ownedIds(target), heldId(target), styleId, presetId, shiny));
     }
 
-    public static void respond(ServerPlayer player, boolean accept, String style, String set, String preset,
-                               boolean shiny) {
-        ServerPlayer challenger = challengerOf(player);
-        if (challenger == null) {
+    public static void respond(ServerPlayer player, ChallengeResponsePayload response) {
+        ServerPlayer other = player.server.getPlayerList().getPlayer(response.opponent());
+        if (response.setup()) {
+            if (!response.accept()) {
+                return;
+            }
+            if (other == null) {
+                player.sendSystemMessage(Component.translatable("challenge.cobblemonchess.error.unavailable"));
+                return;
+            }
+            challenge(player, other, response.style(), response.set(), response.preset(), response.shiny());
+        } else if (other == null) {
             player.sendSystemMessage(Component.translatable("challenge.cobblemonchess.none"));
-            return;
-        }
-        if (accept) {
-            accept(player, challenger, style, set, preset, shiny);
+        } else if (response.accept()) {
+            accept(player, other, response.set());
         } else {
-            decline(player, challenger);
+            decline(player, other);
         }
     }
 
     public static void accept(ServerPlayer player, ServerPlayer challenger) {
-        accept(player, challenger, DefaultBoardStyles.DEFAULT, "");
+        accept(player, challenger, "");
     }
 
-    public static void accept(ServerPlayer player, ServerPlayer challenger, String style, String set) {
-        accept(player, challenger, style, set, ClockPresetIds.STANDARD, false);
-    }
-
-    public static void accept(ServerPlayer player, ServerPlayer challenger, String style, String set, String preset,
-                              boolean shiny) {
+    private static void accept(ServerPlayer player, ServerPlayer challenger, String set) {
         if (!isChallenging(challenger, player)) {
             player.sendSystemMessage(Component.translatable("challenge.cobblemonchess.none"));
             return;
@@ -100,12 +122,11 @@ public final class ChallengeManager {
             return;
         }
         Challenge challenge = OUTGOING.remove(challenger.getUUID());
-        String styleId = ConfigManager.boardStyles().styles.containsKey(style) ? style : DefaultBoardStyles.DEFAULT;
         boolean challengerWhite = challenger.getRandom().nextBoolean();
         long start = player.server.getTickCount() + ConfigManager.server().challenge.coinFlipSeconds * 20L;
-        PENDING.put(challenger.getUUID(), new Pending(challenger.getUUID(), player.getUUID(), styleId,
+        PENDING.put(challenger.getUUID(), new Pending(challenger.getUUID(), player.getUUID(), challenge.style(),
                 challenge.challengerSet(), resolveSet(player, set), challengerWhite, start,
-                ClockPresetIds.sanitize(preset), shiny));
+                challenge.preset(), challenge.shiny()));
         ServerPlayer white = challengerWhite ? challenger : player;
         ServerPlayer black = challengerWhite ? player : challenger;
         CoinFlipPayload flip = new CoinFlipPayload(white.getGameProfile().getName(),
@@ -120,7 +141,7 @@ public final class ChallengeManager {
             return;
         }
         OUTGOING.remove(challenger.getUUID());
-        ChessNetworking.send(player, ChallengePayload.closed());
+        ChessNetworking.send(player, ChallengePayload.closed(challenger.getUUID()));
         challenger.sendSystemMessage(Component.translatable("challenge.cobblemonchess.declined", player.getDisplayName()));
     }
 
@@ -133,19 +154,23 @@ public final class ChallengeManager {
             if (challenger != null) {
                 challenger.sendSystemMessage(Component.translatable("challenge.cobblemonchess.expired"));
             }
-            ServerPlayer target = server.getPlayerList().getPlayer(entry.getValue().target());
-            if (target != null) {
-                ChessNetworking.send(target, ChallengePayload.closed());
-            }
+            close(server, entry.getValue().target(), entry.getKey());
             return true;
         });
-        PENDING.values().removeIf(pending -> {
-            if (server.getTickCount() < pending.startTick()) {
-                return false;
-            }
+        List<Pending> due = PENDING.values().stream()
+                .filter(pending -> server.getTickCount() >= pending.startTick())
+                .toList();
+        for (Pending pending : due) {
+            PENDING.remove(pending.challenger());
             begin(server, pending);
-            return true;
-        });
+        }
+    }
+
+    private static void close(MinecraftServer server, UUID targetId, UUID challengerId) {
+        ServerPlayer target = server.getPlayerList().getPlayer(targetId);
+        if (target != null) {
+            ChessNetworking.send(target, ChallengePayload.closed(challengerId));
+        }
     }
 
     public static void forget(UUID playerId) {
@@ -169,19 +194,10 @@ public final class ChallengeManager {
         ServerPlayer black = pending.challengerWhite() ? target : challenger;
         String whiteSet = pending.challengerWhite() ? pending.challengerSet() : pending.targetSet();
         String blackSet = pending.challengerWhite() ? pending.targetSet() : pending.challengerSet();
-        if (!MatchManager.start(white, black, pending.style(), whiteSet, blackSet, pending.preset(), pending.shiny())) {
+        if (!validate(challenger, target) || !MatchManager.start(white, black, pending.style(), whiteSet, blackSet, pending.preset(), pending.shiny())) {
             challenger.sendSystemMessage(Component.translatable("challenge.cobblemonchess.failed"));
             target.sendSystemMessage(Component.translatable("challenge.cobblemonchess.failed"));
         }
-    }
-
-    private static ServerPlayer challengerOf(ServerPlayer target) {
-        for (Map.Entry<UUID, Challenge> entry : OUTGOING.entrySet()) {
-            if (entry.getValue().target().equals(target.getUUID())) {
-                return target.server.getPlayerList().getPlayer(entry.getKey());
-            }
-        }
-        return null;
     }
 
     private static boolean isChallenging(ServerPlayer challenger, ServerPlayer target) {
@@ -209,6 +225,10 @@ public final class ChallengeManager {
         return owned(player).stream().map(ChessSetType::id).toList();
     }
 
+    private static String heldId(ServerPlayer player) {
+        return ChessSetItem.held(player).map(item -> item.type().id()).orElse("");
+    }
+
     private static String resolveSet(ServerPlayer player, String requested) {
         List<ChessSetType> owned = owned(player);
         for (ChessSetType type : owned) {
@@ -233,7 +253,7 @@ public final class ChallengeManager {
                 .map(block -> block.defaultMapColor().col).orElse(0xCCCCCC);
     }
 
-    private static boolean validate(ServerPlayer player, ServerPlayer other) {
+    static boolean validate(ServerPlayer player, ServerPlayer other) {
         ServerConfig.Challenge config = ConfigManager.server().challenge;
         String problem = null;
         if (player == other) {
@@ -244,7 +264,7 @@ public final class ChallengeManager {
         } else if (config.requireClientMod && !(NetworkManager.canPlayerReceive(player, BoardStatePayload.TYPE)
                 && NetworkManager.canPlayerReceive(other, BoardStatePayload.TYPE))) {
             problem = "nomod";
-        } else if (MatchManager.activeMatches().size() >= ConfigManager.server().arena.maxMatches) {
+        } else if (MatchManager.activeMatches().size() + PENDING.size() >= ConfigManager.server().arena.maxMatches) {
             problem = "full";
         } else if (player.isSpectator() || other.isSpectator() || !player.isAlive() || !other.isAlive()) {
             problem = "unavailable";
@@ -274,7 +294,8 @@ public final class ChallengeManager {
                 .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/cobblemonchess " + command)));
     }
 
-    private record Challenge(UUID target, long expiryTick, String challengerSet) {
+    private record Challenge(UUID target, long expiryTick, String challengerSet, String style, String preset,
+                             boolean shiny) {
     }
 
     private record Pending(UUID challenger, UUID target, String style, String challengerSet, String targetSet,

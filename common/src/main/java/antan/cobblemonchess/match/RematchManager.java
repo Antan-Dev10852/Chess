@@ -24,7 +24,7 @@ public final class RematchManager {
         UUID white = match.player(PieceColor.WHITE);
         UUID black = match.player(PieceColor.BLACK);
         Last last = new Last(white, black, match.boardStyle(), match.pieceSet(PieceColor.WHITE),
-                match.pieceSet(PieceColor.BLACK));
+                match.pieceSet(PieceColor.BLACK), match.preset(), match.shiny());
         LAST.put(white, last);
         LAST.put(black, last);
         REQUESTS.remove(white);
@@ -88,14 +88,16 @@ public final class RematchManager {
             ServerPlayer black = white == first ? second : first;
             String whiteSet = white.getUUID().equals(last.black()) ? last.blackSet() : last.whiteSet();
             String blackSet = black.getUUID().equals(last.white()) ? last.whiteSet() : last.blackSet();
-            if (!MatchManager.start(white, black, last.style(), whiteSet, blackSet)) {
+            if (!ChallengeManager.validate(white, black)
+                    || !MatchManager.start(white, black, last.style(), whiteSet, blackSet, last.preset(), last.shiny())) {
                 white.sendSystemMessage(Component.translatable("challenge.cobblemonchess.failed"));
                 black.sendSystemMessage(Component.translatable("challenge.cobblemonchess.failed"));
             }
         }
     }
 
-    private record Last(UUID white, UUID black, String style, String whiteSet, String blackSet) {
+    private record Last(UUID white, UUID black, String style, String whiteSet, String blackSet,
+                        String preset, boolean shiny) {
         UUID opponent(UUID playerId) {
             return white.equals(playerId) ? black : white;
         }
